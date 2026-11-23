@@ -47,6 +47,7 @@ import {
 } from "../types";
 import { getSupabase } from "./client";
 import type { Json } from "./database.types";
+import { needsRevive } from "./revive";
 
 /**
  * The real office. Saved data lives in Postgres and is read through row-level
@@ -55,6 +56,10 @@ import type { Json } from "./database.types";
  */
 
 const CLOCK_INTERVAL_MS = 20_000;
+/** How often to check the live link is still up, as a safety net for dropped tabs. */
+const REVIVE_CHECK_MS = 20_000;
+/** Ignore revive nudges that land within this of the last, so events don't stack. */
+const REVIVE_DEBOUNCE_MS = 1_000;
 const REFETCH_DELAY_MS = 120;
 const HISTORY_DAYS = 31;
 
@@ -93,6 +98,8 @@ let things: OfficeThings = NO_THINGS;
 
 let channel: RealtimeChannel | null = null;
 let channelReady = false;
+/** When we last rebuilt the live link, so quick repeat nudges are ignored. */
+let lastReviveAt = 0;
 /** Bumped on every (re)connect so a slow, older attempt can't overwrite a newer one. */
 let attempt = 0;
 /** While the guest form is signing in and joining, it drives the connection itself. */
@@ -489,6 +496,42 @@ async function openChannel(workspaceId: string, me: string): Promise<void> {
   channel = next;
 }
 
+/**
+ * Rebuild the live link if it has gone stale. Presence rides on a WebSocket the
+ * browser throttles in a background tab, so a tab that was hidden or asleep can
+ * be dropped by the server without the page noticing — leaving you "offline" to
+ * everyone until a reload. We nudge it back on three occasions:
+ *   - the tab returns to the foreground (`visibilitychange`),
+ *   - the network comes back (`online`),
+ *   - a slow safety-net timer, in case neither fired.
+ * `force` (the first two) rebuilds whatever shape the link is in, since coming
+ * back from the background is exactly when a half-open socket needs replacing;
+ * the timer passes `force: false` and leaves a healthy or still-joining link be.
+ */
+function reviveConnection(force: boolean): void {
+  if (snapshot.phase !== "ready" || !userId || !workspace) return;
+
+  const now = Date.now();
+  if (now - lastReviveAt < REVIVE_DEBOUNCE_MS) return;
+
+  const supabase = getSupabase();
+  const socketConnected = supabase.realtime.isConnected();
+  if (!force) {
+    const stale = needsRevive({
+      phase: snapshot.phase,
+      socketConnected,
+      channelState: channel ? channel.state : null,
+    });
+    if (!stale) return;
+  }
+
+  lastReviveAt = now;
+  if (!socketConnected) supabase.realtime.connect();
+  // Reopen the channel: this re-subscribes and re-announces our presence, so
+  // the rest of the room sees us come back without anyone reloading.
+  void openChannel(workspace.id, userId);
+}
+
 // ---------------------------------------------------------------------------
 // Connecting and disconnecting
 // ---------------------------------------------------------------------------
@@ -602,6 +645,18 @@ function start(): void {
   setInterval(() => {
     if (snapshot.phase === "ready") publish(); // keeps "now" fresh for clocks and "5 min ago"
   }, CLOCK_INTERVAL_MS);
+
+  // Bring the live link back after a background tab, sleep or network blip drops
+  // it, so teammates don't get stuck showing each other offline.
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") reviveConnection(true);
+    });
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("online", () => reviveConnection(true));
+    setInterval(() => reviveConnection(false), REVIVE_CHECK_MS);
+  }
 }
 
 // ---------------------------------------------------------------------------
