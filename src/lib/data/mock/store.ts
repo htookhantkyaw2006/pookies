@@ -388,6 +388,7 @@ export const mockStore: OfficeStore = {
     createOffice: async () => OK,
     joinOffice: async (code) => validateCode(code),
     leave: async () => {},
+    deleteOffice: async () => OK,
     retry: () => {},
   },
   world: {

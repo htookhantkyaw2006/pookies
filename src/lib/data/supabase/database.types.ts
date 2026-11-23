@@ -356,6 +356,7 @@ export type Database = {
         };
         Returns: string;
       };
+      delete_room: { Args: never; Returns: undefined };
       leave_room: { Args: never; Returns: undefined };
       remove_member: { Args: { p_user_id: string }; Returns: undefined };
       revoke_invite: { Args: { p_invite_id: string }; Returns: undefined };

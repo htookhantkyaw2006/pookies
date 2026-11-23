@@ -811,6 +811,16 @@ export const supabaseStore: OfficeStore = {
       disconnect(SIGNED_OUT);
     },
 
+    async deleteOffice() {
+      const supabase = getSupabase();
+      const { error } = await supabase.rpc("delete_room");
+      if (error) return fail(describe(error));
+      // The office is gone; step out as a guest like leaving does.
+      await supabase.auth.signOut();
+      disconnect(SIGNED_OUT);
+      return OK;
+    },
+
     retry() {
       if (userId) void connect(userId);
       else disconnect(SIGNED_OUT);

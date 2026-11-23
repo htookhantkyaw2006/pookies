@@ -215,6 +215,8 @@ export interface SessionActions {
   joinOffice(code: string, profile: GuestProfile): Promise<ActionResult>;
   /** Leave the office for good (your name goes with you); come back any time with the code. */
   leave(): Promise<void>;
+  /** Admin only: close the whole office. It and everyone's things go, and everyone drops to the lobby. */
+  deleteOffice(): Promise<ActionResult>;
   /** Try connecting again after an error. */
   retry(): void;
 }

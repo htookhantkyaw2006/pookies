@@ -1,10 +1,11 @@
 "use client";
 
 import { ShieldCheck } from "lucide-react";
-import { useOffice } from "@/lib/data/react";
+import { officeKind, useOffice } from "@/lib/data/react";
 import { Card, PageHeader } from "@/components/ui/controls";
 import { MemberList } from "./MemberList";
 import { WorkspaceNameForm } from "./WorkspaceNameForm";
+import { DeleteOfficeCard } from "./DeleteOfficeCard";
 
 export function AdminScreen() {
   const { state, me } = useOffice();
@@ -39,6 +40,7 @@ export function AdminScreen() {
       />
       <WorkspaceNameForm />
       <MemberList />
+      {officeKind === "live" && <DeleteOfficeCard />}
     </div>
   );
 }
