@@ -3,12 +3,15 @@ import type {
   Member,
   PresenceEntry,
 } from "@/lib/data/types";
+import { isFocusing } from "./focus";
 
 export interface ResolvedPresence {
   status: DisplayStatus;
   note: string;
   /** When the shown status was last changed; null when offline. */
   updatedAt: number | null;
+  /** When their focus session ends; null unless the status is "focus". */
+  focusUntil: number | null;
 }
 
 export interface RoomMember {
@@ -21,11 +24,17 @@ export interface RoomMember {
 export const STATUS_ORDER: readonly DisplayStatus[] = [
   "online",
   "busy",
+  "focus",
   "away",
   "offline",
 ];
 
-const OFFLINE: ResolvedPresence = { status: "offline", note: "", updatedAt: null };
+const OFFLINE: ResolvedPresence = {
+  status: "offline",
+  note: "",
+  updatedAt: null,
+  focusUntil: null,
+};
 
 /**
  * A person can have several tabs open. The most recently updated tab wins, so
@@ -44,25 +53,34 @@ export function latestEntryByUser(
   return latest;
 }
 
-/** No live connection means offline, whatever status was last saved. */
+/**
+ * No live connection means offline, whatever status was last saved. A focus
+ * session that is still running outranks the status they picked, so the room
+ * shows "Focus" until it lapses on its own.
+ */
 export function resolvePresence(
   userId: string,
   latest: ReadonlyMap<string, PresenceEntry>,
+  now: number,
 ): ResolvedPresence {
   const entry = latest.get(userId);
   if (!entry) return OFFLINE;
-  return { status: entry.status, note: entry.note, updatedAt: entry.updatedAt };
+  if (isFocusing(entry.focusUntil, now)) {
+    return { status: "focus", note: entry.note, updatedAt: entry.updatedAt, focusUntil: entry.focusUntil };
+  }
+  return { status: entry.status, note: entry.note, updatedAt: entry.updatedAt, focusUntil: null };
 }
 
 export function buildRoom(
   members: readonly Member[],
   entries: readonly PresenceEntry[],
   currentUserId: string,
+  now: number,
 ): RoomMember[] {
   const latest = latestEntryByUser(entries);
   return members.map((member) => ({
     member,
-    presence: resolvePresence(member.id, latest),
+    presence: resolvePresence(member.id, latest, now),
     isYou: member.id === currentUserId,
   }));
 }
@@ -74,6 +92,7 @@ export function groupRoom(
   const groups: Record<DisplayStatus, RoomMember[]> = {
     online: [],
     busy: [],
+    focus: [],
     away: [],
     offline: [],
   };

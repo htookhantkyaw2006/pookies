@@ -13,7 +13,7 @@ export function OfficeScreen() {
   const { state, me } = useOffice();
   const firstName = me.displayName.split(" ")[0];
   const greeting = greetingForHour(hourInZone(state.now, me.timezone));
-  const room = buildRoom(state.members, state.presence, state.currentUserId);
+  const room = buildRoom(state.members, state.presence, state.currentUserId, state.now);
   const around = countAround(room);
 
   return (

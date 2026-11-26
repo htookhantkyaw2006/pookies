@@ -14,7 +14,7 @@ import { STATUS_META, StatusAvatar } from "@/components/ui/status";
  */
 export function PeopleList() {
   const { state, me } = useOffice();
-  const groups = groupRoom(buildRoom(state.members, state.presence, state.currentUserId));
+  const groups = groupRoom(buildRoom(state.members, state.presence, state.currentUserId, state.now));
   const todayKey = dateKeyInZone(state.now, me.timezone);
   const checkedIn = new Set(
     state.checkIns.filter((checkIn) => checkIn.date === todayKey).map((checkIn) => checkIn.userId),

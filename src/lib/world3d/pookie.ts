@@ -11,6 +11,7 @@ const INK = "#2b2233";
 const STATUS_RING: Record<DisplayStatus, string> = {
   online: "#2fa36b",
   busy: "#e5484d",
+  focus: "#7c5cf0",
   away: "#f2a31b",
   offline: "#9a8fa6",
 };

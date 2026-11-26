@@ -214,6 +214,7 @@ export type Database = {
       };
       workspace_members: {
         Row: {
+          focus_until: string | null;
           joined_at: string;
           role: Database["public"]["Enums"]["member_role"];
           status: Database["public"]["Enums"]["presence_status"];
@@ -223,6 +224,7 @@ export type Database = {
           workspace_id: string;
         };
         Insert: {
+          focus_until?: string | null;
           joined_at?: string;
           role?: Database["public"]["Enums"]["member_role"];
           status?: Database["public"]["Enums"]["presence_status"];
@@ -232,6 +234,7 @@ export type Database = {
           workspace_id: string;
         };
         Update: {
+          focus_until?: string | null;
           joined_at?: string;
           role?: Database["public"]["Enums"]["member_role"];
           status?: Database["public"]["Enums"]["presence_status"];
@@ -357,6 +360,7 @@ export type Database = {
         Returns: string;
       };
       delete_room: { Args: never; Returns: undefined };
+      end_focus: { Args: never; Returns: undefined };
       leave_room: { Args: never; Returns: undefined };
       remove_member: { Args: { p_user_id: string }; Returns: undefined };
       revoke_invite: { Args: { p_invite_id: string }; Returns: undefined };
@@ -371,6 +375,7 @@ export type Database = {
         };
         Returns: undefined;
       };
+      start_focus: { Args: { p_minutes: number }; Returns: string };
       submit_score: { Args: { p_game: string; p_score: number }; Returns: undefined };
       water_plant: { Args: { p_plant: string }; Returns: undefined };
       write_board: { Args: { p_text: string }; Returns: undefined };

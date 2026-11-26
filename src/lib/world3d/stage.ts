@@ -422,6 +422,31 @@ export class OfficeStage3D {
     return this.project(x, pookie.labelHeight, z);
   }
 
+  /**
+   * The character under the pointer, nearest the camera first. Aimed at the
+   * middle of the body rather than the feet, so tapping a head counts.
+   */
+  personAt(sx: number, sy: number): string | null {
+    const ndc = new Vector2((sx / this.width) * 2 - 1, -(sy / this.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const ray = this.raycaster.ray;
+    const middle = new Vector3();
+    let best: string | null = null;
+    let nearest = Number.POSITIVE_INFINITY;
+    for (const [id, pookie] of this.people) {
+      if (!pookie.root.visible) continue;
+      const spot = pookie.root.position;
+      middle.set(spot.x, spot.y + 0.45, spot.z);
+      const away = ray.origin.distanceTo(middle);
+      if (away >= nearest) continue;
+      if (ray.distanceToPoint(middle) <= 0.42) {
+        best = id;
+        nearest = away;
+      }
+    }
+    return best;
+  }
+
   screenToWorld(sx: number, sy: number): { x: number; y: number } | null {
     // A click on a seat's cushion means "sit there", even though the floor behind it is what's under the pointer.
     const seat = this.seatAt(sx, sy);

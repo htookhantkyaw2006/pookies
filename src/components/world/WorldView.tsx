@@ -33,6 +33,8 @@ import {
 import { plantMood, type PlantMood } from "@/lib/data/rules";
 import { useOffice, useWorldTransport } from "@/lib/data/react";
 import { buildRoom } from "@/lib/presence/derive";
+import { PersonCard } from "@/components/talk/PersonCard";
+import { TalkLayer } from "@/components/talk/TalkLayer";
 import { playSound, setSoundEnabled, soundEnabled, subscribeSound } from "@/lib/sound";
 import { NEAR_DISTANCE, type Nearby, type WorldPerson } from "@/lib/world/engine";
 import { getWorldEngine } from "@/lib/world/instance";
@@ -208,9 +210,15 @@ export function WorldView({
   );
 
   const room = useMemo(
-    () => buildRoom(state.members, state.presence, state.currentUserId),
-    [state.members, state.presence, state.currentUserId],
+    () => buildRoom(state.members, state.presence, state.currentUserId, state.now),
+    [state.members, state.presence, state.currentUserId, state.now],
   );
+  // Who you last tapped on the map, if their card is still showing. The card
+  // steps aside as soon as a knock or conversation takes over.
+  const [knockTarget, setKnockTarget] = useState<string | null>(null);
+  const knocked =
+    knockTarget && !state.talk ? (room.find((entry) => entry.member.id === knockTarget) ?? null) : null;
+
   const authorName = state.things.board?.authorId
     ? (state.members.find((member) => member.id === state.things.board?.authorId)?.displayName ?? null)
     : null;
@@ -594,7 +602,17 @@ export function WorldView({
     if (!g || g.dragging || event.type === "pointercancel") return;
 
     const rect = event.currentTarget.getBoundingClientRect();
-    const spot = stageRef.current?.screenToWorld(event.clientX - rect.left, event.clientY - rect.top);
+    const sx = event.clientX - rect.left;
+    const sy = event.clientY - rect.top;
+
+    // A tap on a teammate means "knock", not "walk over there".
+    const who = stageRef.current?.personAt(sx, sy) ?? null;
+    if (who && who !== state.currentUserId) {
+      setKnockTarget(who);
+      return;
+    }
+
+    const spot = stageRef.current?.screenToWorld(sx, sy);
     if (spot) getWorldEngine().walkTo(spot.x, spot.y);
   };
 
@@ -651,6 +669,14 @@ export function WorldView({
 
         {/* Top-left corner: the office's menu. */}
         <div className="absolute top-3 left-3 z-[2600]">{menu}</div>
+
+        {/* Knocks and the chatbox, above the map but under the side panel. */}
+        <div className="pointer-events-none absolute right-3 bottom-20 z-[2700] flex flex-col items-end gap-2 sm:right-[max(var(--panel,0rem),0.75rem)]">
+          {knocked && (
+            <PersonCard person={knocked} onClose={() => setKnockTarget(null)} />
+          )}
+          <TalkLayer />
+        </div>
 
         {/* Top left: hello, and the room you're in. */}
         <div className="pointer-events-none absolute top-[4.25rem] left-3 flex max-w-[calc(100%-1.5rem)] min-w-0 flex-col items-start gap-2 sm:max-w-[calc(100%-max(var(--panel,0rem),17rem)-1.5rem)]">

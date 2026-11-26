@@ -1,5 +1,8 @@
 import { dateKeyInZone } from "@/lib/dates";
 import { PLANT_IDS } from "@/lib/world/map";
+import { validateFocusMinutes } from "@/lib/presence/focus";
+import { latestEntryByUser, resolvePresence } from "@/lib/presence/derive";
+import { cleanSay, knockVerdict, validateSay } from "@/lib/talk/rules";
 import {
   BOARD_MAX,
   CHECKIN_FIELD_MAX,
@@ -108,11 +111,73 @@ function newToken(): string {
   return Array.from(bytes, (byte) => byte.toString(36).padStart(2, "0")).join("");
 }
 
+function newMockLineId(): string {
+  return crypto.randomUUID();
+}
+
+/** Why a knock didn't go anywhere, in words for the person who tried. */
+function mockRefusal(reason: "focus" | "offline" | "yourself" | "already", name: string): string {
+  switch (reason) {
+    case "focus":
+      return `${name} is in focus time. Try when they're back.`;
+    case "offline":
+      return `${name} isn't in the office right now.`;
+    case "yourself":
+      return "That's you.";
+    case "already":
+      return "Finish your conversation first.";
+  }
+}
+
+const MOCK_REPLIES = [
+  "Makes sense to me.",
+  "Nice one — go for it.",
+  "Ha, same here.",
+  "Can you put that in the check-in too?",
+  "Give me five and I'll take a look.",
+  "Good shout, thanks!",
+];
+let mockReply = 0;
+
+function pickMockReply(): string {
+  const text = MOCK_REPLIES[mockReply % MOCK_REPLIES.length];
+  mockReply += 1;
+  return text;
+}
+
+/** A pretend teammate answering after a beat, so the sample office feels alive. */
+function replyLater(fromId: string, text: string): void {
+  window.setTimeout(() => {
+    const live = getState();
+    if (live.talk?.phase !== "open" || live.talk.withId !== fromId) return;
+    const line = { id: newMockLineId(), from: fromId, text, at: Date.now() };
+    commit((s) =>
+      s.talk?.phase === "open" ? { ...s, talk: { ...s.talk, lines: [...s.talk.lines, line] } } : s,
+    );
+  }, 1100);
+}
+
+/** Sets (or clears) my focus session on both the member row and my presence. */
+function withMyFocus(current: OfficeState, focusUntil: number | null): OfficeState {
+  const me = current.currentUserId;
+  return {
+    ...current,
+    members: current.members.map((m) =>
+      m.id === me ? { ...m, focusUntil, statusUpdatedAt: current.now } : m,
+    ),
+    presence: current.presence.map((entry) =>
+      entry.userId === me ? { ...entry, focusUntil, updatedAt: current.now } : entry,
+    ),
+  };
+}
+
 const actions: OfficeActions = {
   async setStatus(status) {
     commit((current) => {
       const me = current.currentUserId;
-      const note = current.members.find((m) => m.id === me)?.statusNote ?? "";
+      const mine = current.members.find((m) => m.id === me);
+      const note = mine?.statusNote ?? "";
+      const focusUntil = mine?.focusUntil ?? null;
       return {
         ...current,
         members: current.members.map((m) =>
@@ -120,7 +185,14 @@ const actions: OfficeActions = {
         ),
         presence: [
           ...current.presence.filter((entry) => entry.userId !== me),
-          { userId: me, connectionId: LOCAL_CONNECTION_ID, status, note, updatedAt: current.now },
+          {
+            userId: me,
+            connectionId: LOCAL_CONNECTION_ID,
+            status,
+            note,
+            updatedAt: current.now,
+            focusUntil,
+          },
         ],
       };
     });
@@ -131,7 +203,9 @@ const actions: OfficeActions = {
     const note = cleanLine(rawNote, NOTE_MAX);
     commit((current) => {
       const me = current.currentUserId;
-      const status = current.members.find((m) => m.id === me)?.status ?? "online";
+      const mine = current.members.find((m) => m.id === me);
+      const status = mine?.status ?? "online";
+      const focusUntil = mine?.focusUntil ?? null;
       return {
         ...current,
         members: current.members.map((m) =>
@@ -139,10 +213,29 @@ const actions: OfficeActions = {
         ),
         presence: [
           ...current.presence.filter((entry) => entry.userId !== me),
-          { userId: me, connectionId: LOCAL_CONNECTION_ID, status, note, updatedAt: current.now },
+          {
+            userId: me,
+            connectionId: LOCAL_CONNECTION_ID,
+            status,
+            note,
+            updatedAt: current.now,
+            focusUntil,
+          },
         ],
       };
     });
+    return OK;
+  },
+
+  async startFocus(minutes) {
+    const valid = validateFocusMinutes(minutes);
+    if (!valid.ok) return valid;
+    commit((current) => withMyFocus(current, current.now + minutes * 60_000));
+    return OK;
+  },
+
+  async endFocus() {
+    commit((current) => withMyFocus(current, null));
     return OK;
   },
 
@@ -343,6 +436,70 @@ const actions: OfficeActions = {
       ...s,
       things: { ...s.things, photos: s.things.photos.filter((item) => item.id !== photoId) },
     }));
+    return OK;
+  },
+
+  async knock(targetId) {
+    const current = getState();
+    const them = current.members.find((member) => member.id === targetId);
+    if (!them) return { ok: false, error: "They aren't in this office any more." };
+
+    const latest = latestEntryByUser(current.presence);
+    const verdict = knockVerdict({
+      status: resolvePresence(targetId, latest, current.now).status,
+      isYou: targetId === current.currentUserId,
+      alreadyTalking: current.talk !== null,
+    });
+    if (verdict.kind === "no") {
+      return { ok: false, error: mockRefusal(verdict.reason, them.displayName) };
+    }
+
+    if (verdict.kind === "open") {
+      commit((s) => ({ ...s, talk: { phase: "open", withId: targetId, lines: [] } }));
+      replyLater(targetId, `Hey! What's up?`);
+    } else {
+      commit((s) => ({
+        ...s,
+        talk: { phase: "waiting", withId: targetId, since: s.now },
+      }));
+      // A pretend teammate takes a moment, then says yes.
+      window.setTimeout(() => {
+        const live = getState();
+        if (live.talk?.phase !== "waiting" || live.talk.withId !== targetId) return;
+        commit((s) => ({ ...s, talk: { phase: "open", withId: targetId, lines: [] } }));
+        replyLater(targetId, "Sure, got a minute. What's up?");
+      }, 1400);
+    }
+    return OK;
+  },
+
+  async answerKnock(accept) {
+    const current = getState();
+    if (current.talk?.phase !== "ringing") {
+      return { ok: false, error: "There's nobody at the door." };
+    }
+    const withId = current.talk.withId;
+    commit((s) => ({ ...s, talk: accept ? { phase: "open", withId, lines: [] } : null }));
+    return OK;
+  },
+
+  async say(text) {
+    const current = getState();
+    if (current.talk?.phase !== "open") return { ok: false, error: "That conversation is over." };
+    const valid = validateSay(text);
+    if (!valid.ok) return valid;
+
+    const withId = current.talk.withId;
+    const line = { id: newMockLineId(), from: current.currentUserId, text: cleanSay(text), at: current.now };
+    commit((s) =>
+      s.talk?.phase === "open" ? { ...s, talk: { ...s.talk, lines: [...s.talk.lines, line] } } : s,
+    );
+    replyLater(withId, pickMockReply());
+    return OK;
+  },
+
+  async endTalk() {
+    commit((s) => ({ ...s, talk: null }));
     return OK;
   },
 

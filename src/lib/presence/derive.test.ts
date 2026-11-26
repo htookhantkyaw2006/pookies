@@ -18,6 +18,7 @@ function member(id: string, displayName: string): Member {
     status: "online",
     statusNote: "",
     statusUpdatedAt: 0,
+    focusUntil: null,
     joinedAt: 0,
   };
 }
@@ -29,7 +30,7 @@ function entry(
   updatedAt: number,
   note = "",
 ): PresenceEntry {
-  return { userId, connectionId, status, note, updatedAt };
+  return { userId, connectionId, status, note, updatedAt, focusUntil: null };
 }
 
 describe("latestEntryByUser", () => {
@@ -51,21 +52,42 @@ describe("latestEntryByUser", () => {
 });
 
 describe("resolvePresence", () => {
+  const NOW = 1_000_000;
+
   it("shows someone with no connection as offline, without a note or time", () => {
-    expect(resolvePresence("ghost", new Map())).toEqual({
+    expect(resolvePresence("ghost", new Map(), NOW)).toEqual({
       status: "offline",
       note: "",
       updatedAt: null,
+      focusUntil: null,
     });
   });
 
   it("uses the live entry when there is one", () => {
     const latest = latestEntryByUser([entry("a", "t", "away", 42, "At lunch")]);
-    expect(resolvePresence("a", latest)).toEqual({
+    expect(resolvePresence("a", latest, NOW)).toEqual({
       status: "away",
       note: "At lunch",
       updatedAt: 42,
+      focusUntil: null,
     });
+  });
+
+  it("shows focus, over the status they picked, while the session runs", () => {
+    const focusing = { ...entry("a", "t", "online", 42), focusUntil: NOW + 60_000 };
+    const latest = latestEntryByUser([focusing]);
+    expect(resolvePresence("a", latest, NOW)).toEqual({
+      status: "focus",
+      note: "",
+      updatedAt: 42,
+      focusUntil: NOW + 60_000,
+    });
+  });
+
+  it("drops back to their own status the moment focus lapses", () => {
+    const lapsed = { ...entry("a", "t", "online", 42), focusUntil: NOW };
+    const latest = latestEntryByUser([lapsed]);
+    expect(resolvePresence("a", latest, NOW).status).toBe("online");
   });
 });
 
@@ -85,14 +107,14 @@ describe("buildRoom and groupRoom", () => {
   ];
 
   it("ignores a saved status when the person is not connected", () => {
-    const room = buildRoom(members, entries, "me");
+    const room = buildRoom(members, entries, "me", 0);
     const ola = room.find((r) => r.member.id === "off");
     expect(ola?.member.status).toBe("online");
     expect(ola?.presence.status).toBe("offline");
   });
 
   it("puts you first in your group, then everyone else by name", () => {
-    const groups = groupRoom(buildRoom(members, entries, "me"));
+    const groups = groupRoom(buildRoom(members, entries, "me", 0));
     expect(groups.online.map((r) => r.member.displayName)).toEqual(["Robin", "Amy", "Zed"]);
     expect(groups.busy.map((r) => r.member.id)).toEqual(["bo"]);
     expect(groups.away).toEqual([]);
@@ -100,7 +122,7 @@ describe("buildRoom and groupRoom", () => {
   });
 
   it("counts everyone connected as around, whatever their status", () => {
-    expect(countAround(buildRoom(members, entries, "me"))).toBe(4);
-    expect(countAround(buildRoom(members, [], "me"))).toBe(0);
+    expect(countAround(buildRoom(members, entries, "me", 0))).toBe(4);
+    expect(countAround(buildRoom(members, [], "me", 0))).toBe(0);
   });
 });

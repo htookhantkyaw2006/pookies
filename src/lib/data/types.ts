@@ -6,8 +6,12 @@
 /** A status a person chooses for themselves. */
 export type PresenceStatus = "online" | "busy" | "away";
 
-/** What the room shows. "offline" is never chosen: it means "not connected". */
-export type DisplayStatus = PresenceStatus | "offline";
+/**
+ * What the room shows. Neither extra is ever chosen from the status picker:
+ * "offline" means "not connected", and "focus" means a focus session is still
+ * running (see `focusUntil`), which outranks whatever status was picked.
+ */
+export type DisplayStatus = PresenceStatus | "offline" | "focus";
 
 export type Role = "admin" | "member";
 
@@ -40,6 +44,8 @@ export interface Member {
   status: PresenceStatus;
   statusNote: string;
   statusUpdatedAt: number;
+  /** When their focus session ends, or null when they aren't in one. */
+  focusUntil: number | null;
   joinedAt: number;
 }
 
@@ -53,6 +59,8 @@ export interface PresenceEntry {
   status: PresenceStatus;
   note: string;
   updatedAt: number;
+  /** When their focus session ends, or null when they aren't in one. */
+  focusUntil: number | null;
 }
 
 export interface CheckIn {
@@ -160,7 +168,33 @@ export interface OfficeState {
   checkIns: CheckIn[];
   invites: Invite[];
   things: OfficeThings;
+  /** The one conversation you're in, or being asked about. Null most of the time. */
+  talk: Talk | null;
 }
+
+/** One line of a conversation. */
+export interface TalkLine {
+  id: string;
+  /** Who said it. */
+  from: string;
+  text: string;
+  at: number;
+}
+
+/**
+ * A knock and the conversation it opens, as one small state machine. Only one
+ * runs at a time: a knock arriving while you're in a conversation is turned
+ * away for you.
+ */
+export type Talk =
+  /** You knocked on someone who was busy; waiting to hear back. */
+  | { phase: "waiting"; withId: string; since: number }
+  /** Someone knocked on you and is waiting for an answer. */
+  | { phase: "ringing"; withId: string; since: number }
+  /** You're chatting. */
+  | { phase: "open"; withId: string; lines: TalkLine[] }
+  /** They said not now. */
+  | { phase: "declined"; withId: string };
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
@@ -174,6 +208,10 @@ export interface ProfileInput {
 export interface OfficeActions {
   setStatus(status: PresenceStatus): Promise<ActionResult>;
   setStatusNote(note: string): Promise<ActionResult>;
+  /** Starts (or extends) a focus session, so nobody can knock for a while. */
+  startFocus(minutes: number): Promise<ActionResult>;
+  /** Ends a focus session early; you go back to whatever status you had. */
+  endFocus(): Promise<ActionResult>;
   saveCheckIn(input: CheckInInput): Promise<ActionResult>;
   updateProfile(input: ProfileInput): Promise<ActionResult>;
   renameWorkspace(name: string): Promise<ActionResult>;
@@ -190,6 +228,14 @@ export interface OfficeActions {
   pinPhoto(backdrop: PhotoBackdrop, peopleIds: string[]): Promise<ActionResult>;
   /** Takes a photo off the wall: anyone in it, whoever took it, or an admin. */
   removePhoto(photoId: string): Promise<ActionResult>;
+  /** Knocks on a teammate. Opens the chat if they're free, or asks if they're busy. */
+  knock(userId: string): Promise<ActionResult>;
+  /** Answers a knock someone made on you: accept opens the chat, decline says not now. */
+  answerKnock(accept: boolean): Promise<ActionResult>;
+  /** Sends a line in the open conversation. */
+  say(text: string): Promise<ActionResult>;
+  /** Closes the conversation (or clears a knock that went nowhere) for both sides. */
+  endTalk(): Promise<ActionResult>;
 }
 
 /** Where this browser stands with the office. */

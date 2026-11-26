@@ -85,6 +85,7 @@ export function createSeed(now: number, viewerZone: string): OfficeState {
     status: person.status,
     statusNote: person.note,
     statusUpdatedAt: now - person.minutesAgo * MINUTE,
+    focusUntil: null,
     joinedAt: now - (90 - index * 7) * DAY,
   }));
 
@@ -95,6 +96,7 @@ export function createSeed(now: number, viewerZone: string): OfficeState {
       status: person.status,
       note: person.note,
       updatedAt: now - person.minutesAgo * MINUTE,
+      focusUntil: null,
     }),
   );
 
@@ -119,6 +121,7 @@ export function createSeed(now: number, viewerZone: string): OfficeState {
     members,
     presence,
     checkIns,
+    talk: null,
     invites: [
       {
         id: "invite-seed-1",

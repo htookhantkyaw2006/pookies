@@ -24,6 +24,7 @@ function member(id: string, role: Role): Member {
     status: "online",
     statusNote: "",
     statusUpdatedAt: 0,
+    focusUntil: null,
     joinedAt: 0,
   };
 }

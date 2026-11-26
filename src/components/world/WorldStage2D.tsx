@@ -144,6 +144,25 @@ export function WorldStage2D({
         return { x: sx / cam.scale + cam.x, y: sy / cam.scale + cam.y };
       },
 
+      /** Flat on top, so whoever stands nearest the tapped spot is the one meant. */
+      personAt(sx, sy) {
+        const cam = camera.current;
+        const x = sx / cam.scale + cam.x;
+        const y = sy / cam.scale + cam.y;
+        let best: string | null = null;
+        let nearest = Number.POSITIVE_INFINITY;
+        for (const [id, entity] of getWorldEngine().entities) {
+          if (!entity.visible) continue;
+          // A character's middle sits a little above the tile they stand on.
+          const away = Math.hypot(entity.x - x, entity.y - (y + 10));
+          if (away < 20 && away < nearest) {
+            best = id;
+            nearest = away;
+          }
+        }
+        return best;
+      },
+
       panBy(dx, dy) {
         stopFollowing();
         view.current.x -= dx / camera.current.scale;

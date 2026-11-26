@@ -22,6 +22,8 @@ export interface StageHandle {
   frame(dt: number): void;
   /** A point in the viewport to engine world pixels; null if it misses the floor. */
   screenToWorld(sx: number, sy: number): { x: number; y: number } | null;
+  /** Who is under the pointer, if anyone: a tap on a person knocks instead of walking. */
+  personAt(sx: number, sy: number): string | null;
   /** Slides the view by this many screen pixels (and stops following you). */
   panBy(dx: number, dy: number): void;
   /** Zooms by a factor (>1 is closer), keeping the point under (sx, sy) still. */

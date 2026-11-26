@@ -1,4 +1,4 @@
-import { Coffee, Headphones, Moon, Sun, type LucideIcon } from "lucide-react";
+import { Coffee, Headphones, Moon, Sun, Target, type LucideIcon } from "lucide-react";
 import type { AvatarStyle, DisplayStatus } from "@/lib/data/types";
 import { PookieAvatar } from "./PookieAvatar";
 
@@ -35,6 +35,16 @@ export const STATUS_META: Record<DisplayStatus, StatusMeta> = {
     ink: "text-busy-ink",
     soft: "bg-busy-soft",
     ring: "ring-busy",
+  },
+  focus: {
+    label: "Focus",
+    section: "In focus time",
+    hint: "No knocking until they're back",
+    icon: Target,
+    dot: "bg-focus",
+    ink: "text-focus-ink",
+    soft: "bg-focus-soft",
+    ring: "ring-focus",
   },
   away: {
     label: "Away",

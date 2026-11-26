@@ -126,6 +126,7 @@ export function WorldStage3D({
       }
     },
     screenToWorld: (sx, sy) => stageRef.current?.screenToWorld(sx, sy) ?? null,
+    personAt: (sx, sy) => stageRef.current?.personAt(sx, sy) ?? null,
     panBy: (dx, dy) => stageRef.current?.panBy(dx, dy),
     zoomBy: (factor, sx, sy) => stageRef.current?.zoomBy(factor, sx, sy),
     setFollow: (follow) => stageRef.current?.setFollow(follow),

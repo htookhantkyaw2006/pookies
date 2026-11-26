@@ -1,5 +1,8 @@
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { PLANT_IDS } from "@/lib/world/map";
+import { validateFocusMinutes } from "@/lib/presence/focus";
+import { latestEntryByUser, resolvePresence } from "@/lib/presence/derive";
+import { cleanSay, inboxTopic, knockVerdict, validateSay } from "@/lib/talk/rules";
 import {
   BOARD_MAX,
   NAME_MAX,
@@ -43,6 +46,8 @@ import {
   type PresenceEntry,
   type PresenceStatus,
   type WorldMessage,
+  type Talk,
+  type TalkLine,
   type Workspace,
 } from "../types";
 import { getSupabase } from "./client";
@@ -98,6 +103,13 @@ let things: OfficeThings = NO_THINGS;
 
 let channel: RealtimeChannel | null = null;
 let channelReady = false;
+/** My own talk inbox: private, so a conversation never crosses the office channel. */
+let inbox: RealtimeChannel | null = null;
+/** A send-only handle on the other person's inbox, kept for the current chat. */
+let outbox: RealtimeChannel | null = null;
+let outboxFor: string | null = null;
+/** The one knock or conversation on the go. */
+let talk: Talk | null = null;
 /** When we last rebuilt the live link, so quick repeat nudges are ignored. */
 let lastReviveAt = 0;
 /** Bumped on every (re)connect so a slow, older attempt can't overwrite a newer one. */
@@ -130,6 +142,7 @@ function publish(): void {
       checkIns,
       invites,
       things,
+      talk,
     },
   });
 }
@@ -194,7 +207,7 @@ async function fetchMembers(workspaceId: string): Promise<Member[]> {
   const { data, error } = await getSupabase()
     .from("workspace_members")
     .select(
-      "user_id, role, status, status_note, status_updated_at, joined_at, profiles(display_name, avatar_color, avatar_shape, timezone)",
+      "user_id, role, status, status_note, status_updated_at, focus_until, joined_at, profiles(display_name, avatar_color, avatar_shape, timezone)",
     )
     .eq("workspace_id", workspaceId);
   if (error) throw error;
@@ -211,6 +224,7 @@ async function fetchMembers(workspaceId: string): Promise<Member[]> {
         status: row.status,
         statusNote: row.status_note,
         statusUpdatedAt: Date.parse(row.status_updated_at),
+        focusUntil: row.focus_until ? Date.parse(row.focus_until) : null,
         joinedAt: Date.parse(row.joined_at),
       },
     ];
@@ -373,7 +387,12 @@ function emitWorld(message: WorldMessage): void {
 }
 
 function readPresence(source: RealtimeChannel): PresenceEntry[] {
-  const state = source.presenceState<{ status?: unknown; note?: unknown; updated_at?: unknown }>();
+  const state = source.presenceState<{
+    status?: unknown;
+    note?: unknown;
+    updated_at?: unknown;
+    focus_until?: unknown;
+  }>();
   const entries: PresenceEntry[] = [];
   for (const [key, metas] of Object.entries(state)) {
     for (const meta of metas) {
@@ -385,6 +404,7 @@ function readPresence(source: RealtimeChannel): PresenceEntry[] {
         status,
         note: typeof meta.note === "string" ? cleanLine(meta.note, NOTE_MAX) : "",
         updatedAt: typeof meta.updated_at === "number" ? meta.updated_at : 0,
+        focusUntil: typeof meta.focus_until === "number" ? meta.focus_until : null,
       });
     }
   }
@@ -395,7 +415,12 @@ function readPresence(source: RealtimeChannel): PresenceEntry[] {
 async function trackMe(): Promise<void> {
   const me = members.find((member) => member.id === userId);
   if (!channel || !channelReady || !me) return;
-  await channel.track({ status: me.status, note: me.statusNote, updated_at: me.statusUpdatedAt });
+  await channel.track({
+    status: me.status,
+    note: me.statusNote,
+    updated_at: me.statusUpdatedAt,
+    focus_until: me.focusUntil,
+  });
 }
 
 function closeChannel(): void {
@@ -533,12 +558,172 @@ function reviveConnection(force: boolean): void {
 }
 
 // ---------------------------------------------------------------------------
+// Knock to talk: the private inbox channel
+// ---------------------------------------------------------------------------
+
+/**
+ * What travels between two people. Everything is addressed to the other
+ * person's inbox, which only they can read, so the rest of the office never
+ * sees a knock or a line of chat.
+ */
+type TalkWire =
+  | { kind: "knock"; from: string }
+  /** They were free, so we're already talking. */
+  | { kind: "open"; from: string }
+  | { kind: "accept"; from: string }
+  | { kind: "decline"; from: string }
+  | { kind: "say"; from: string; id: string; text: string; at: number }
+  | { kind: "bye"; from: string };
+
+/** Who the current knock or conversation is with, if any. */
+function talkPartner(): string | null {
+  return talk ? talk.withId : null;
+}
+
+/** Why a knock didn't go anywhere, in words for the person who tried. */
+function knockRefusal(reason: "focus" | "offline" | "yourself" | "already", name: string): string {
+  switch (reason) {
+    case "focus":
+      return `${name} is in focus time. Try when they're back.`;
+    case "offline":
+      return `${name} isn't in the office right now.`;
+    case "yourself":
+      return "That's you.";
+    case "already":
+      return "Finish your conversation first.";
+  }
+}
+
+function closeInbox(): void {
+  const supabase = getSupabase();
+  if (inbox) void supabase.removeChannel(inbox);
+  if (outbox) void supabase.removeChannel(outbox);
+  inbox = null;
+  outbox = null;
+  outboxFor = null;
+  talk = null;
+}
+
+/** Posts one message into someone else's inbox. Needs no subscription. */
+async function sendTalk(toId: string, body: TalkWire): Promise<boolean> {
+  if (!workspace) return false;
+  const supabase = getSupabase();
+  if (outboxFor !== toId || !outbox) {
+    if (outbox) void supabase.removeChannel(outbox);
+    outbox = supabase.channel(inboxTopic(workspace.id, toId), { config: { private: true } });
+    outboxFor = toId;
+  }
+  const post = outbox;
+  try {
+    const result = await post.httpSend("talk", body);
+    return result.success === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads an incoming message, trusting nothing about its shape. */
+function readTalkWire(payload: unknown): TalkWire | null {
+  if (!payload || typeof payload !== "object") return null;
+  const data = payload as Record<string, unknown>;
+  const from = data.from;
+  // Only someone actually in this office can be the sender.
+  if (typeof from !== "string" || !members.some((member) => member.id === from)) return null;
+  switch (data.kind) {
+    case "knock":
+    case "open":
+    case "accept":
+    case "decline":
+    case "bye":
+      return { kind: data.kind, from };
+    case "say": {
+      const text = cleanSay(typeof data.text === "string" ? data.text : "");
+      if (!text) return null;
+      return {
+        kind: "say",
+        from,
+        id: typeof data.id === "string" ? data.id.slice(0, 60) : newLineId(),
+        text,
+        at: typeof data.at === "number" && Number.isFinite(data.at) ? data.at : Date.now(),
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+function newLineId(): string {
+  return crypto.randomUUID();
+}
+
+/** Applies a message that arrived in my inbox. */
+function onTalkWire(wire: TalkWire): void {
+  const partner = talkPartner();
+
+  switch (wire.kind) {
+    case "knock":
+    case "open": {
+      // Already in something: turn them away rather than losing the thread.
+      if (talk) {
+        void sendTalk(wire.from, { kind: "decline", from: userId ?? "" });
+        return;
+      }
+      talk =
+        wire.kind === "open"
+          ? { phase: "open", withId: wire.from, lines: [] }
+          : { phase: "ringing", withId: wire.from, since: Date.now() };
+      break;
+    }
+    case "accept": {
+      if (talk?.phase !== "waiting" || partner !== wire.from) return;
+      talk = { phase: "open", withId: wire.from, lines: [] };
+      break;
+    }
+    case "decline": {
+      if (talk?.phase !== "waiting" || partner !== wire.from) return;
+      talk = { phase: "declined", withId: wire.from };
+      break;
+    }
+    case "say": {
+      if (talk?.phase !== "open" || partner !== wire.from) return;
+      talk = {
+        ...talk,
+        lines: [...talk.lines, { id: wire.id, from: wire.from, text: wire.text, at: wire.at }],
+      };
+      break;
+    }
+    case "bye": {
+      if (partner !== wire.from) return;
+      talk = null;
+      break;
+    }
+  }
+  publish();
+}
+
+/** Listens on my own inbox for knocks and chat. */
+function openInbox(workspaceId: string, me: string): void {
+  const supabase = getSupabase();
+  if (inbox) void supabase.removeChannel(inbox);
+  const next = supabase.channel(inboxTopic(workspaceId, me), { config: { private: true } });
+  next
+    .on("broadcast", { event: "talk" }, ({ payload }) => {
+      if (inbox !== next) return;
+      const wire = readTalkWire(payload);
+      if (wire) onTalkWire(wire);
+    })
+    .subscribe();
+  inbox = next;
+}
+
+// ---------------------------------------------------------------------------
 // Connecting and disconnecting
 // ---------------------------------------------------------------------------
 
 function disconnect(next: OfficeConnection): void {
   attempt += 1;
   closeChannel();
+  closeInbox();
   workspace = null;
   things = NO_THINGS;
   members = [];
@@ -581,6 +766,7 @@ async function connect(me: string): Promise<void> {
 
     await openChannel(membership.workspace_id, me);
     if (current !== attempt) return;
+    openInbox(membership.workspace_id, me);
     publish();
   } catch {
     if (current === attempt) setConnection({ phase: "error", message: UNREACHABLE });
@@ -663,6 +849,24 @@ function start(): void {
 // Actions
 // ---------------------------------------------------------------------------
 
+/**
+ * Puts a focus session (or its ending) on my screen and on the live channel at
+ * once, so the room sees it without waiting for a database read.
+ */
+function applyMyFocus(focusUntil: number | null): void {
+  const me = members.find((member) => member.id === userId);
+  if (!me) return;
+  const now = Date.now();
+  members = members.map((member) =>
+    member.id === me.id ? { ...member, focusUntil, statusUpdatedAt: now } : member,
+  );
+  presence = presence.map((entry) =>
+    entry.userId === me.id ? { ...entry, focusUntil, updatedAt: now } : entry,
+  );
+  publish();
+  void trackMe();
+}
+
 /** Changes my own status or note everywhere at once: screen, presence, database. */
 async function saveMyStatus(change: { status?: PresenceStatus; note?: string }): Promise<ActionResult> {
   const me = members.find((member) => member.id === userId);
@@ -706,6 +910,24 @@ async function act(
 const actions: OfficeActions = {
   setStatus: (status) => saveMyStatus({ status }),
   setStatusNote: (note) => saveMyStatus({ note: cleanLine(note, NOTE_MAX) }),
+
+  async startFocus(minutes) {
+    const valid = validateFocusMinutes(minutes);
+    if (!valid.ok) return valid;
+    // Take the finishing time from the server, so everyone counts down to the
+    // same moment however far off this browser's clock is.
+    const { data, error } = await getSupabase().rpc("start_focus", { p_minutes: minutes });
+    if (error) return fail(describe(error));
+    applyMyFocus(typeof data === "string" ? Date.parse(data) : Date.now() + minutes * 60_000);
+    return OK;
+  },
+
+  async endFocus() {
+    const { error } = await getSupabase().rpc("end_focus");
+    if (error) return fail(describe(error));
+    applyMyFocus(null);
+    return OK;
+  },
 
   async saveCheckIn(input) {
     const valid = validateCheckIn(input);
@@ -816,6 +1038,79 @@ const actions: OfficeActions = {
 
   removePhoto: (photoId) =>
     act(() => getSupabase().rpc("remove_photo", { p_photo: photoId }), ["photos"]),
+
+  async knock(targetId) {
+    const me = userId;
+    if (!me || !workspace) return fail(UNREACHABLE);
+    const them = members.find((member) => member.id === targetId);
+    if (!them) return fail("They aren't in this office any more.");
+
+    const latest = latestEntryByUser(presence);
+    const verdict = knockVerdict({
+      status: resolvePresence(targetId, latest, Date.now()).status,
+      isYou: targetId === me,
+      alreadyTalking: talk !== null,
+    });
+    if (verdict.kind === "no") return fail(knockRefusal(verdict.reason, them.displayName));
+
+    // Show the waiting (or open) state straight away, then tell them.
+    talk =
+      verdict.kind === "open"
+        ? { phase: "open", withId: targetId, lines: [] }
+        : { phase: "waiting", withId: targetId, since: Date.now() };
+    publish();
+
+    const sent = await sendTalk(targetId, {
+      kind: verdict.kind === "open" ? "open" : "knock",
+      from: me,
+    });
+    if (!sent) {
+      talk = null;
+      publish();
+      return fail("We couldn't reach them. Try again in a moment.");
+    }
+    return OK;
+  },
+
+  async answerKnock(accept) {
+    const me = userId;
+    if (!me || talk?.phase !== "ringing") return fail("There's nobody at the door.");
+    const withId = talk.withId;
+    talk = accept ? { phase: "open", withId, lines: [] } : null;
+    publish();
+    await sendTalk(withId, { kind: accept ? "accept" : "decline", from: me });
+    return OK;
+  },
+
+  async say(text) {
+    const me = userId;
+    if (!me || talk?.phase !== "open") return fail("That conversation is over.");
+    const valid = validateSay(text);
+    if (!valid.ok) return valid;
+
+    const line: TalkLine = { id: newLineId(), from: me, text: cleanSay(text), at: Date.now() };
+    const withId = talk.withId;
+    talk = { ...talk, lines: [...talk.lines, line] };
+    publish();
+
+    const sent = await sendTalk(withId, {
+      kind: "say",
+      from: me,
+      id: line.id,
+      text: line.text,
+      at: line.at,
+    });
+    return sent ? OK : fail("That didn't send. Check your connection.");
+  },
+
+  async endTalk() {
+    const me = userId;
+    const withId = talkPartner();
+    talk = null;
+    publish();
+    if (me && withId) await sendTalk(withId, { kind: "bye", from: me });
+    return OK;
+  },
 };
 
 export const supabaseStore: OfficeStore = {

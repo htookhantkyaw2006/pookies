@@ -103,6 +103,8 @@ export type TeammateMode = "simulated" | "live";
 const ZONES_FOR_STATUS: Record<Exclude<DisplayStatus, "offline">, ZoneKind[]> = {
   online: ["desks"],
   busy: ["focus", "meeting"],
+  // Focus time means the quiet room, never a meeting.
+  focus: ["focus"],
   away: ["kitchen", "lounge", "garden", "nap"],
 };
 
