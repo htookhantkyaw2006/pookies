@@ -5,7 +5,7 @@ describe("office codes", () => {
   it("tidies however the code was typed or pasted", () => {
     expect(cleanCode("pkx4qz")).toBe("PKX4QZ");
     expect(cleanCode(" pkx-4qz ")).toBe("PKX4QZ");
-    expect(cleanCode("https://pookies-nine.vercel.app/join/PKX4QZ")).toBe("PKX4QZ");
+    expect(cleanCode("https://officepookies.vercel.app/join/PKX4QZ")).toBe("PKX4QZ");
     expect(cleanCode("/join/pkx4qz")).toBe("PKX4QZ");
     expect(cleanCode("PKX4QZEXTRA")).toBe("PKX4QZ");
   });
