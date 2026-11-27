@@ -7,6 +7,7 @@ import { OfficeStage3D } from "@/lib/world3d/stage";
 import { BoardDetails } from "./Whiteboard";
 import { WorldAvatar } from "./WorldAvatar";
 import { syncAvatarNode, type StageProps } from "./stage";
+import { sampleLevels, speakingNow } from "@/lib/voice/levels";
 import { supports3D } from "./viewMode";
 
 /** Where the details card hangs: above the whiteboard, clear of whoever is standing at it. */
@@ -108,6 +109,9 @@ export function WorldStage3D({
       const engine = getWorldEngine();
       stage.frame(dt, engine);
       const player = engine.player;
+      // One reading per frame, shared by every name tag.
+      sampleLevels();
+      const talking = speakingNow();
       for (const [id, entity] of engine.entities) {
         const node = nodes.current.get(id);
         if (!node) continue;
@@ -116,7 +120,7 @@ export function WorldStage3D({
           node.style.transform = `translate3d(${point.x}px, ${point.y}px, 0)`;
           node.style.zIndex = String(point.depth);
         }
-        syncAvatarNode(node, entity, player);
+        syncAvatarNode(node, entity, player, talking);
         if (point && !point.visible) node.style.opacity = "0";
       }
       const card = cardRef.current;
@@ -144,6 +148,7 @@ export function WorldStage3D({
             status={entry.presence.status}
             note={entry.presence.note}
             isYou={entry.isYou}
+            voiceOn={entry.presence.voiceOn}
             labelOnly
             nodeRef={(node) => {
               if (node) nodes.current.set(entry.member.id, node);

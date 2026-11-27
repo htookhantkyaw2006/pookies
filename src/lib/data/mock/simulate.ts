@@ -94,7 +94,7 @@ function setPresence(
     ),
     presence: [
       ...state.presence.filter((entry) => entry.userId !== member.id),
-      { userId: member.id, connectionId, status, note, updatedAt: state.now, focusUntil: null },
+      { userId: member.id, connectionId, status, note, updatedAt: state.now, focusUntil: null, voiceOn: false },
     ],
   };
 }

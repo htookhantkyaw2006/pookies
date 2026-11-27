@@ -30,7 +30,7 @@ function entry(
   updatedAt: number,
   note = "",
 ): PresenceEntry {
-  return { userId, connectionId, status, note, updatedAt, focusUntil: null };
+  return { userId, connectionId, status, note, updatedAt, focusUntil: null, voiceOn: false };
 }
 
 describe("latestEntryByUser", () => {
@@ -60,6 +60,7 @@ describe("resolvePresence", () => {
       note: "",
       updatedAt: null,
       focusUntil: null,
+      voiceOn: false,
     });
   });
 
@@ -70,6 +71,7 @@ describe("resolvePresence", () => {
       note: "At lunch",
       updatedAt: 42,
       focusUntil: null,
+      voiceOn: false,
     });
   });
 
@@ -81,6 +83,7 @@ describe("resolvePresence", () => {
       note: "",
       updatedAt: 42,
       focusUntil: NOW + 60_000,
+      voiceOn: false,
     });
   });
 

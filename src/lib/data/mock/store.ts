@@ -192,6 +192,7 @@ const actions: OfficeActions = {
             note,
             updatedAt: current.now,
             focusUntil,
+            voiceOn: current.presence.find((entry) => entry.userId === me)?.voiceOn ?? false,
           },
         ],
       };
@@ -220,10 +221,21 @@ const actions: OfficeActions = {
             note,
             updatedAt: current.now,
             focusUntil,
+            voiceOn: current.presence.find((entry) => entry.userId === me)?.voiceOn ?? false,
           },
         ],
       };
     });
+    return OK;
+  },
+
+  async setVoice(on) {
+    commit((s) => ({
+      ...s,
+      presence: s.presence.map((entry) =>
+        entry.userId === s.currentUserId ? { ...entry, voiceOn: on } : entry,
+      ),
+    }));
     return OK;
   },
 
@@ -548,6 +560,15 @@ export const mockStore: OfficeStore = {
     deleteOffice: async () => OK,
     retry: () => {},
   },
+
+  // The sample office has no second browser to talk to, so voice shows its
+  // button and the mic over people's heads, but carries no sound.
+  voice: {
+    available: false,
+    send: () => {},
+    subscribe: () => () => {},
+  },
+
   world: {
     teammates: "simulated",
     sendPosition: () => true,

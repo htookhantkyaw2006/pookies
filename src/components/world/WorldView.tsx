@@ -17,6 +17,10 @@ import {
   Hand,
   LocateFixed,
   Map as MapIcon,
+  Mic,
+  MicOff,
+  AudioLines,
+  X,
   Signpost,
   MapPin,
   Maximize2,
@@ -35,7 +39,17 @@ import { useOffice, useWorldTransport } from "@/lib/data/react";
 import { buildRoom } from "@/lib/presence/derive";
 import { PersonCard } from "@/components/talk/PersonCard";
 import { TalkLayer } from "@/components/talk/TalkLayer";
+import { VoiceMesh } from "./VoiceMesh";
 import { playSound, setSoundEnabled, soundEnabled, subscribeSound } from "@/lib/sound";
+import {
+  clearMicError,
+  micOffState,
+  micState,
+  setMuted,
+  startMic,
+  stopMic,
+  subscribeMic,
+} from "@/lib/voice/mic";
 import { NEAR_DISTANCE, type Nearby, type WorldPerson } from "@/lib/world/engine";
 import { getWorldEngine } from "@/lib/world/instance";
 import {
@@ -184,6 +198,17 @@ export function WorldView({
   const [helpOpen, setHelpOpen] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
   const soundOn = useSyncExternalStore(subscribeSound, soundEnabled, () => false);
+  const mic = useSyncExternalStore(subscribeMic, micState, micOffState);
+
+  /** The microphone and what the room sees are switched together. */
+  const toggleVoice = async () => {
+    if (mic.on) {
+      stopMic();
+      await actions.setVoice(false);
+      return;
+    }
+    if (await startMic()) await actions.setVoice(true);
+  };
   const viewMode = useSyncExternalStore(subscribeViewMode, getViewMode, () => "2d" as const);
   const skyMode = useSyncExternalStore(subscribeSkyMode, getSkyMode, () => "auto" as const);
   const can3D = useSyncExternalStore(noSubscribe, supports3D, () => false);
@@ -670,6 +695,9 @@ export function WorldView({
         {/* Top-left corner: the office's menu. */}
         <div className="absolute top-3 left-3 z-[2600]">{menu}</div>
 
+        {/* Opens and closes voice lines as people walk about. Draws nothing. */}
+        <VoiceMesh />
+
         {/* Knocks and the chatbox, above the map but under the side panel. */}
         <div className="pointer-events-none absolute right-3 bottom-20 z-[2700] flex flex-col items-end gap-2 sm:right-[max(var(--panel,0rem),0.75rem)]">
           {knocked && (
@@ -739,6 +767,23 @@ export function WorldView({
           onPointerDown={stop}
           className="absolute bottom-3 left-3 flex flex-col items-start gap-2"
         >
+          {!mic.on && mic.error && (
+            <div
+              role="alert"
+              className="flex max-w-[min(22rem,calc(100vw-1.5rem))] items-start gap-2 rounded-2xl border border-line bg-surface px-3 py-2 shadow-lift"
+            >
+              <MicOff aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-danger" />
+              <p className="text-xs font-semibold text-ink">{mic.error}</p>
+              <button
+                type="button"
+                aria-label="Dismiss"
+                onClick={clearMicError}
+                className="-mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-ink-soft hover:bg-sunken hover:text-ink"
+              >
+                <X aria-hidden="true" className="size-3.5" />
+              </button>
+            </div>
+          )}
           {placesOpen && (
             <PlacesMenu
               current={zone}
@@ -826,6 +871,42 @@ export function WorldView({
             <MapButton label="Zoom in" onClick={() => zoomBy(ZOOM_STEP)} grouped>
               <Plus aria-hidden="true" className="size-5" />
             </MapButton>
+            <span aria-hidden="true" className="my-2.5 w-px bg-line" />
+            <MapButton
+              label={
+                mic.on
+                  ? "Turn your microphone off"
+                  : "asking" in mic
+                    ? "Asking for your microphone"
+                    : "Turn your microphone on"
+              }
+              pressed={mic.on}
+              onClick={() => void toggleVoice()}
+              grouped
+            >
+              {mic.on ? (
+                <Mic aria-hidden="true" className="size-5" />
+              ) : (
+                <MicOff aria-hidden="true" className="size-5 text-ink-soft" />
+              )}
+            </MapButton>
+            {mic.on && (
+              <>
+                <span aria-hidden="true" className="my-2.5 w-px bg-line" />
+                <MapButton
+                  label={mic.muted ? "Unmute yourself" : "Mute yourself"}
+                  pressed={mic.muted}
+                  onClick={() => setMuted(!mic.muted)}
+                  grouped
+                >
+                  {mic.muted ? (
+                    <VolumeX aria-hidden="true" className="size-5 text-danger" />
+                  ) : (
+                    <AudioLines aria-hidden="true" className="size-5" />
+                  )}
+                </MapButton>
+              </>
+            )}
             <span aria-hidden="true" className="my-2.5 w-px bg-line" />
             <MapButton
               label={soundOn ? "Turn sounds off" : "Turn sounds on"}

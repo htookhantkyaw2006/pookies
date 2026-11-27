@@ -27,15 +27,17 @@ interface SeedPerson {
   note: string;
   connected: boolean;
   minutesAgo: number;
+  /** Shows a mic over their head in the sample office, so voice is visible here too. */
+  voice?: boolean;
 }
 
 const PEOPLE: SeedPerson[] = [
   { id: CURRENT_USER_ID, name: "Robin Park", avatar: { color: "lilac", shape: "bear" }, timezone: null, role: "admin", status: "online", note: "", connected: true, minutesAgo: 2 },
   { id: "u-maya", name: "Maya Chen", avatar: { color: "peach", shape: "cat" }, timezone: null, role: "admin", status: "online", note: "Reviewing the launch checklist", connected: true, minutesAgo: 14 },
   { id: "u-leo", name: "Leo Martins", avatar: { color: "sky", shape: "round" }, timezone: "America/Sao_Paulo", role: "member", status: "busy", note: "Deep work until 3", connected: true, minutesAgo: 48 },
-  { id: "u-aisha", name: "Aisha Khan", avatar: { color: "mint", shape: "bunny" }, timezone: "Europe/London", role: "member", status: "online", note: "Happy to pair", connected: true, minutesAgo: 6 },
+  { id: "u-aisha", name: "Aisha Khan", avatar: { color: "mint", shape: "bunny" }, timezone: "Europe/London", role: "member", status: "online", note: "Happy to pair", connected: true, minutesAgo: 6, voice: true },
   { id: "u-tomas", name: "Tomás Silva", avatar: { color: "butter", shape: "bear" }, timezone: "Europe/Lisbon", role: "member", status: "away", note: "At lunch", connected: true, minutesAgo: 22 },
-  { id: "u-priya", name: "Priya Nair", avatar: { color: "rose", shape: "round" }, timezone: "Asia/Kolkata", role: "member", status: "online", note: "Writing release notes", connected: true, minutesAgo: 31 },
+  { id: "u-priya", name: "Priya Nair", avatar: { color: "rose", shape: "round" }, timezone: "Asia/Kolkata", role: "member", status: "online", note: "Writing release notes", connected: true, minutesAgo: 31, voice: true },
   { id: "u-hana", name: "Hana Sato", avatar: { color: "sky", shape: "cat" }, timezone: "Asia/Tokyo", role: "member", status: "busy", note: "In a customer call", connected: true, minutesAgo: 9 },
   { id: "u-kofi", name: "Kofi Mensah", avatar: { color: "mint", shape: "bear" }, timezone: "Africa/Accra", role: "member", status: "away", note: "School run, back at 4", connected: true, minutesAgo: 37 },
   { id: "u-jonas", name: "Jonas Weber", avatar: { color: "peach", shape: "bunny" }, timezone: "Europe/Berlin", role: "member", status: "online", note: "", connected: false, minutesAgo: 600 },
@@ -97,6 +99,7 @@ export function createSeed(now: number, viewerZone: string): OfficeState {
       note: person.note,
       updatedAt: now - person.minutesAgo * MINUTE,
       focusUntil: null,
+      voiceOn: person.voice === true,
     }),
   );
 

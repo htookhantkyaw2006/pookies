@@ -61,6 +61,12 @@ export interface PresenceEntry {
   updatedAt: number;
   /** When their focus session ends, or null when they aren't in one. */
   focusUntil: number | null;
+  /**
+   * Their microphone is switched on, so they can be heard by anyone the voice
+   * rules put them with. Lives only in presence: it is per-tab and per-visit,
+   * never saved.
+   */
+  voiceOn: boolean;
 }
 
 export interface CheckIn {
@@ -208,6 +214,8 @@ export interface ProfileInput {
 export interface OfficeActions {
   setStatus(status: PresenceStatus): Promise<ActionResult>;
   setStatusNote(note: string): Promise<ActionResult>;
+  /** Switches your microphone on or off for everyone the voice rules put you with. */
+  setVoice(on: boolean): Promise<ActionResult>;
   /** Starts (or extends) a focus session, so nobody can knock for a while. */
   startFocus(minutes: number): Promise<ActionResult>;
   /** Ends a focus session early; you go back to whatever status you had. */
@@ -279,6 +287,27 @@ export type WorldMessage =
   /** Someone just connected: a good moment to tell them where you are. */
   | { type: "peer-joined"; id: string };
 
+/**
+ * What two browsers say to each other to open a voice line. It is only the
+ * handshake: the sound itself goes directly between them, never through here.
+ */
+export interface VoiceSignal {
+  from: string;
+  kind: "offer" | "answer" | "ice" | "hangup";
+  /** The session description, for an offer or an answer. */
+  sdp?: string;
+  /** One network candidate, for "ice". */
+  candidate?: unknown;
+}
+
+/** Carries voice handshakes over each person's private inbox. */
+export interface VoiceTransport {
+  /** True when this office can actually carry voice (the sample office can't). */
+  available: boolean;
+  send(toId: string, signal: Omit<VoiceSignal, "from">): void;
+  subscribe(listener: (signal: VoiceSignal) => void): () => void;
+}
+
 export interface WorldTransport {
   /**
    * "simulated": teammates are sample people, walked around locally.
@@ -305,4 +334,5 @@ export interface OfficeStore {
   actions: OfficeActions;
   session: SessionActions;
   world: WorldTransport;
+  voice: VoiceTransport;
 }

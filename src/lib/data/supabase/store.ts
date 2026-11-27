@@ -47,6 +47,7 @@ import {
   type PresenceStatus,
   type WorldMessage,
   type Talk,
+  type VoiceSignal,
   type TalkLine,
   type Workspace,
 } from "../types";
@@ -110,6 +111,9 @@ let outbox: RealtimeChannel | null = null;
 let outboxFor: string | null = null;
 /** The one knock or conversation on the go. */
 let talk: Talk | null = null;
+/** My microphone switch. Per-tab and per-visit: it rides presence, never the database. */
+let myVoiceOn = false;
+const voiceListeners = new Set<(signal: VoiceSignal) => void>();
 /** When we last rebuilt the live link, so quick repeat nudges are ignored. */
 let lastReviveAt = 0;
 /** Bumped on every (re)connect so a slow, older attempt can't overwrite a newer one. */
@@ -392,6 +396,7 @@ function readPresence(source: RealtimeChannel): PresenceEntry[] {
     note?: unknown;
     updated_at?: unknown;
     focus_until?: unknown;
+    voice?: unknown;
   }>();
   const entries: PresenceEntry[] = [];
   for (const [key, metas] of Object.entries(state)) {
@@ -405,6 +410,7 @@ function readPresence(source: RealtimeChannel): PresenceEntry[] {
         note: typeof meta.note === "string" ? cleanLine(meta.note, NOTE_MAX) : "",
         updatedAt: typeof meta.updated_at === "number" ? meta.updated_at : 0,
         focusUntil: typeof meta.focus_until === "number" ? meta.focus_until : null,
+        voiceOn: meta.voice === true,
       });
     }
   }
@@ -420,6 +426,7 @@ async function trackMe(): Promise<void> {
     note: me.statusNote,
     updated_at: me.statusUpdatedAt,
     focus_until: me.focusUntil,
+    voice: myVoiceOn,
   });
 }
 
@@ -573,7 +580,9 @@ type TalkWire =
   | { kind: "accept"; from: string }
   | { kind: "decline"; from: string }
   | { kind: "say"; from: string; id: string; text: string; at: number }
-  | { kind: "bye"; from: string };
+  | { kind: "bye"; from: string }
+  /** Opening a voice line. The sound never comes this way, only the handshake. */
+  | { kind: "voice"; from: string; signal: Omit<VoiceSignal, "from"> };
 
 /** Who the current knock or conversation is with, if any. */
 function talkPartner(): string | null {
@@ -636,6 +645,21 @@ function readTalkWire(payload: unknown): TalkWire | null {
     case "decline":
     case "bye":
       return { kind: data.kind, from };
+    case "voice": {
+      const signal = data.signal;
+      if (!signal || typeof signal !== "object") return null;
+      const { kind, sdp, candidate } = signal as Record<string, unknown>;
+      if (kind !== "offer" && kind !== "answer" && kind !== "ice" && kind !== "hangup") return null;
+      return {
+        kind: "voice",
+        from,
+        signal: {
+          kind,
+          sdp: typeof sdp === "string" ? sdp : undefined,
+          candidate: candidate ?? undefined,
+        },
+      };
+    }
     case "say": {
       const text = cleanSay(typeof data.text === "string" ? data.text : "");
       if (!text) return null;
@@ -658,6 +682,13 @@ function newLineId(): string {
 
 /** Applies a message that arrived in my inbox. */
 function onTalkWire(wire: TalkWire): void {
+  // Voice handshakes run alongside a conversation, not inside it: several
+  // people can be in earshot while you chat with one of them.
+  if (wire.kind === "voice") {
+    for (const listener of voiceListeners) listener({ from: wire.from, ...wire.signal });
+    return;
+  }
+
   const partner = talkPartner();
 
   switch (wire.kind) {
@@ -910,6 +941,19 @@ async function act(
 const actions: OfficeActions = {
   setStatus: (status) => saveMyStatus({ status }),
   setStatusNote: (note) => saveMyStatus({ note: cleanLine(note, NOTE_MAX) }),
+
+  async setVoice(on) {
+    myVoiceOn = on;
+    const me = userId;
+    if (me) {
+      presence = presence.map((entry) =>
+        entry.userId === me ? { ...entry, voiceOn: on } : entry,
+      );
+      publish();
+    }
+    void trackMe();
+    return OK;
+  },
 
   async startFocus(minutes) {
     const valid = validateFocusMinutes(minutes);
@@ -1174,6 +1218,21 @@ export const supabaseStore: OfficeStore = {
     retry() {
       if (userId) void connect(userId);
       else disconnect(SIGNED_OUT);
+    },
+  },
+
+  voice: {
+    available: true,
+    send(toId, signal) {
+      const me = userId;
+      if (!me) return;
+      void sendTalk(toId, { kind: "voice", from: me, signal });
+    },
+    subscribe(listener) {
+      voiceListeners.add(listener);
+      return () => {
+        voiceListeners.delete(listener);
+      };
     },
   },
 

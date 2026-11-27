@@ -6,6 +6,7 @@ import { NEAR_DISTANCE, type WorldEntity } from "@/lib/world/engine";
 import { OFFICE_MAP, hidesYou, type Seat } from "@/lib/world/map";
 
 const SEATS = new Map<string, Seat>(OFFICE_MAP.seats.map((seat) => [seat.id, seat]));
+const EMPTY_SPEAKING: ReadonlySet<string> = new Set();
 
 /** The seat someone is sitting in, if any. */
 function seatOf(entity: WorldEntity): Seat | undefined {
@@ -49,6 +50,7 @@ export function syncAvatarNode(
   node: HTMLElement,
   entity: WorldEntity,
   player: WorldEntity | null,
+  speaking: ReadonlySet<string> = EMPTY_SPEAKING,
 ): void {
   const seat = seatOf(entity);
   // Nobody is seen inside a toilet stall: not their character, not their name tag.
@@ -62,6 +64,7 @@ export function syncAvatarNode(
   const set = (key: string, value: string) => {
     if (data[key] !== value) data[key] = value;
   };
+  set("speaking", String(speaking.has(entity.id)));
   set("walking", String(entity.walking));
   set("lean", String(entity.lean));
   set("near", String(near));

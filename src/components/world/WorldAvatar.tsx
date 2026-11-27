@@ -1,7 +1,26 @@
 import type { Ref } from "react";
+import { AudioLines } from "lucide-react";
 import type { DisplayStatus, Member } from "@/lib/data/types";
 import { PookieAvatar } from "@/components/ui/PookieAvatar";
 import { STATUS_META } from "@/components/ui/status";
+
+/**
+ * Sits in the name tag when someone's voice is on, so the useful fact — that
+ * you two can hear each other — reads at a glance, right where their name is.
+ * Sound waves rather than a microphone: it is about being heard, not hardware.
+ * The ring lights up while they are speaking.
+ */
+function VoiceBadge({ name }: { name: string }) {
+  return (
+    <span
+      data-voice-badge
+      className="-mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-online text-white ring-online/50 transition-shadow group-data-[speaking=true]/avatar:ring-[3px]"
+    >
+      <AudioLines aria-hidden="true" className="size-2.5" strokeWidth={3} />
+      <span className="sr-only">{name} can hear and be heard</span>
+    </span>
+  );
+}
 
 /**
  * One person in the world. The element sits at the person's feet; the world
@@ -13,6 +32,7 @@ export function WorldAvatar({
   status,
   note,
   isYou,
+  voiceOn = false,
   nodeRef,
   labelOnly = false,
 }: {
@@ -20,6 +40,8 @@ export function WorldAvatar({
   status: DisplayStatus;
   note: string;
   isYou: boolean;
+  /** Their microphone is on: show a mic over their head. */
+  voiceOn?: boolean;
   nodeRef: Ref<HTMLDivElement>;
   /** The 3D office draws the body itself: show just the name, note and emoji above its head. */
   labelOnly?: boolean;
@@ -64,6 +86,7 @@ export function WorldAvatar({
             <span aria-hidden="true" className="hidden group-data-[resting=true]/avatar:inline">
               💤
             </span>
+            {voiceOn && <VoiceBadge name={isYou ? "You" : firstName} />}
             <span className="sr-only">, {meta.label}</span>
           </p>
           {/* The 3D character holds its own coffee; this keeps the slot the map view fills. */}
@@ -130,6 +153,7 @@ export function WorldAvatar({
         <span aria-hidden="true" className="hidden group-data-[resting=true]/avatar:inline">
           💤
         </span>
+        {voiceOn && <VoiceBadge name={isYou ? "You" : firstName} />}
         <span className="sr-only">, {meta.label}</span>
       </p>
     </div>

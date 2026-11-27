@@ -12,6 +12,8 @@ export interface ResolvedPresence {
   updatedAt: number | null;
   /** When their focus session ends; null unless the status is "focus". */
   focusUntil: number | null;
+  /** Their microphone is on. Always false for someone not connected. */
+  voiceOn: boolean;
 }
 
 export interface RoomMember {
@@ -34,6 +36,7 @@ const OFFLINE: ResolvedPresence = {
   note: "",
   updatedAt: null,
   focusUntil: null,
+  voiceOn: false,
 };
 
 /**
@@ -66,9 +69,21 @@ export function resolvePresence(
   const entry = latest.get(userId);
   if (!entry) return OFFLINE;
   if (isFocusing(entry.focusUntil, now)) {
-    return { status: "focus", note: entry.note, updatedAt: entry.updatedAt, focusUntil: entry.focusUntil };
+    return {
+      status: "focus",
+      note: entry.note,
+      updatedAt: entry.updatedAt,
+      focusUntil: entry.focusUntil,
+      voiceOn: entry.voiceOn,
+    };
   }
-  return { status: entry.status, note: entry.note, updatedAt: entry.updatedAt, focusUntil: null };
+  return {
+    status: entry.status,
+    note: entry.note,
+    updatedAt: entry.updatedAt,
+    focusUntil: null,
+    voiceOn: entry.voiceOn,
+  };
 }
 
 export function buildRoom(

@@ -7,6 +7,7 @@ import { WhiteboardText } from "./Whiteboard";
 import { WorldAvatar } from "./WorldAvatar";
 import { WorldMapArt } from "./WorldMapArt";
 import { syncAvatarNode, type StageProps } from "./stage";
+import { sampleLevels, speakingNow } from "@/lib/voice/levels";
 
 const MAP = mapPixelSize(OFFICE_MAP);
 const MAX_ZOOM = 1.6;
@@ -123,12 +124,15 @@ export function WorldStage2D({
         snap.current = false;
         world.style.transform = `scale(${scale}) translate3d(${-cam.x}px, ${-cam.y}px, 0)`;
 
+        // One reading per frame, shared by every name tag.
+        sampleLevels();
+        const talking = speakingNow();
         for (const [id, entity] of engine.entities) {
           const node = nodes.current.get(id);
           if (!node) continue;
           node.style.transform = `translate3d(${entity.x}px, ${entity.y}px, 0)`;
           node.style.zIndex = String(Math.round(entity.y));
-          syncAvatarNode(node, entity, player);
+          syncAvatarNode(node, entity, player, talking);
         }
 
         const marker = markerRef.current;
@@ -218,6 +222,7 @@ export function WorldStage2D({
             status={entry.presence.status}
             note={entry.presence.note}
             isYou={entry.isYou}
+            voiceOn={entry.presence.voiceOn}
             nodeRef={(node) => {
               if (node) nodes.current.set(entry.member.id, node);
               return () => {

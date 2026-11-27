@@ -14,6 +14,7 @@ import type {
   OfficeConnection,
   OfficeState,
   SessionActions,
+  VoiceTransport,
   WorldTransport,
 } from "./types";
 
@@ -107,6 +108,11 @@ export function useSession(): SessionActions {
 /** How this browser tells others where you are, and hears where they are. */
 export function useWorldTransport(): WorldTransport {
   return officeStore.world;
+}
+
+/** How this browser opens voice lines to the people in earshot. */
+export function useVoiceTransport(): VoiceTransport {
+  return officeStore.voice;
 }
 
 /** "sample" for the built-in pretend office, "live" for the real backend. */
